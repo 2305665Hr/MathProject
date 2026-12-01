@@ -1,35 +1,12 @@
 #!/usr/bin/env python3
-"""NHANES 2013–2014 | Step 01: data preparation, no analytical exclusions.
+"""Prepare the NHANES 2013–2014 participant data.
 
-Repository layout:
-    data/raw/        Exactly six ORIGINAL .csv inputs (do not include derived CSVs)
-    data/processed/  Generated outputs and source verification manifest
-
-Run from repository root:
-    python 01_data_cleaning.py
-
-If the six CSVs are in the repository root (not data/raw):
+Run from the repository root:
     python 01_data_cleaning.py --raw-dir .
 
-Optional local check when only the five previously shared CSVs are available:
-    python 01_data_cleaning.py --allow-five-for-validation
-
-The default requires exactly six original CSV files. The five previously
-received components are DEMOGRAPHIC, EXAMINATION, LABORATORY, QUESTIONNAIRE
-and DIETARY. This implementation expects a sixth RXQ_RX prescription file.
-If the sixth GitHub CSV is of a different type, the script intentionally
-stops rather than silently ignoring or incorrectly merging its rows.
-
-Does NOT remove pregnant participants, apply a WBC screen, apply biomarker
-thresholds, impute marker values, or drop records for complete-covariate models.
-These steps belong to downstream scoring and sensitivity analysis.
-
-Official documentation:
-    https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2013/DataFiles/DEMO_H.htm
-    https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2013/DataFiles/BPX_H.htm
-    https://wwwn.cdc.gov/nchs/data/nhanes/public/2013/manuals/Phys_Exam_Manual_2013.pdf
-    https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2013/DataFiles/CBC_H.htm
-    https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2013/DataFiles/RXQ_RX_H.htm
+The default input folder is data/raw/. The script saves a full dataset, an
+adult subset and three audit CSVs in data/processed/. Pregnancy and WBC
+exclusions and risk scoring belong to the next step.
 """
 from __future__ import annotations
 
@@ -41,8 +18,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Variables retained for the seven-marker score, NHANES survey design, and
-# covariate / sensitivity analyses. Raw CSVs are never modified.
+
+# Columns used by the analysis and audit outputs.
+SBP_COLUMNS = [f"BPXSY{i}" for i in range(1, 5)]
+DBP_COLUMNS = [f"BPXDI{i}" for i in range(1, 5)]
+ACTIVITY_COLUMNS = ["PAQ605", "PAQ620", "PAQ650", "PAQ665"]
 COLUMNS = {
     "demographic": [
         "RIDAGEYR", "RIDSTATR", "RIAGENDR", "RIDRETH1", "RIDRETH3",
@@ -51,19 +31,21 @@ COLUMNS = {
     ],
     "examination": [
         "BMXBMI", "BMXWAIST", "BMXHT", "BMXWT", "BPXPLS", "BPXCHR",
-        *[f"BPXSY{i}" for i in range(1, 5)],
-        *[f"BPXDI{i}" for i in range(1, 5)],
+        *SBP_COLUMNS, *DBP_COLUMNS,
     ],
     "laboratory": ["LBXSAL", "LBXTC", "LBDHDD", "LBXGH", "LBXWBCSI"],
-    "questionnaire": ["SMQ020", "SMQ040", "PAQ605", "PAQ620", "PAQ650", "PAQ665"],
+    "questionnaire": ["SMQ020", "SMQ040", *ACTIVITY_COLUMNS],
     "dietary": ["DR1TKCAL", "DR1TPROT", "DR1TTFAT", "DR1TCARB", "WTDRD1"],
     "medication": ["RXDUSE", "RXDCOUNT"],
 }
 REQUIRED = {
-    "demographic": {"RIDAGEYR", "RIAGENDR", "RIDEXPRG", "DMDEDUC2", "INDFMPIR", "WTMEC2YR", "SDMVSTRA", "SDMVPSU"},
-    "examination": {"BPXPLS", "BPXSY1", "BPXSY2", "BPXSY3", "BPXDI1", "BPXDI2", "BPXDI3"},
-    "laboratory": {"LBXSAL", "LBXTC", "LBDHDD", "LBXGH", "LBXWBCSI"},
-    "questionnaire": {"SMQ020", "SMQ040", "PAQ605", "PAQ620", "PAQ650", "PAQ665"},
+    "demographic": {
+        "RIDAGEYR", "RIAGENDR", "RIDRETH3", "RIDEXPRG", "DMDEDUC2",
+        "INDFMPIR", "WTMEC2YR", "SDMVSTRA", "SDMVPSU",
+    },
+    "examination": {"BPXPLS", *SBP_COLUMNS, *DBP_COLUMNS},
+    "laboratory": set(COLUMNS["laboratory"]),
+    "questionnaire": set(COLUMNS["questionnaire"]),
     "dietary": {"DR1TKCAL", "WTDRD1"},
     "medication": {"RXDUSE"},
 }
@@ -73,13 +55,216 @@ SOURCE_SIGNATURES = {
     "laboratory": {"LBXSAL", "LBXGH", "LBXWBCSI"},
     "questionnaire": {"SMQ020", "PAQ605", "PAQ665"},
     "dietary": {"DR1TKCAL", "WTDRD1"},
-    "medication": {"RXDUSE", "RXDCOUNT"},
 }
-MANDATORY_ROLES = {"demographic", "examination", "laboratory", "questionnaire", "dietary"}
+NUMERIC_COLUMNS = {column for columns in COLUMNS.values() for column in columns}
 
-# SHA-256 of the five exact raw files previously shared in this conversation.
-# These are reference BYTES, not official CDC checksums. The sixth file is
-# unavailable for verification here, so no sixth hash is manufactured.
+
+def read_source(path: Path) -> pd.DataFrame:
+    try:
+        data = pd.read_csv(path, low_memory=False, encoding="utf-8")
+    except UnicodeDecodeError:
+        # The medication file contains some drug names encoded in Latin-1.
+        warnings.warn(f"{path.name}: decoding with Latin-1")
+        data = pd.read_csv(path, low_memory=False, encoding="latin-1")
+
+    data.columns = data.columns.str.strip().str.upper()
+    if data.columns.has_duplicates:
+        raise ValueError(f"{path.name}: duplicated CSV headers")
+    if "SEQN" not in data:
+        raise ValueError(f"{path.name}: missing participant ID (SEQN)")
+
+    ids = pd.to_numeric(data["SEQN"], errors="coerce")
+    if not np.isfinite(ids).all() or (ids <= 0).any() or (ids % 1 != 0).any():
+        raise ValueError(f"{path.name}: SEQN must contain positive integers")
+    data["SEQN"] = ids.astype("int64")
+    return data
+
+
+def identify_role(filename: str, columns: set[str]) -> str:
+    matches = [role for role, signature in SOURCE_SIGNATURES.items() if signature <= columns]
+    if "RXDUSE" in columns and {"RXDCOUNT", "RXDDRUG"} & columns:
+        matches.append("medication")
+    if len(matches) != 1:
+        raise ValueError(f"{filename}: expected one NHANES source type, found {matches}")
+    return matches[0]
+
+
+def first_consistent_numeric(series: pd.Series, field: str) -> float:
+    values = pd.to_numeric(series, errors="coerce").dropna().unique()
+    if len(values) > 1:
+        raise ValueError(f"Medication file has inconsistent {field} values for a SEQN")
+    return float(values[0]) if len(values) else np.nan
+
+
+def summarise_prescriptions(data: pd.DataFrame) -> pd.DataFrame:
+    """Reduce the drug-level RXQ_RX file to one row per person."""
+    summaries = {
+        "RX_RECORD_ROWS": ("SEQN", "size"),
+        "RXDUSE": ("RXDUSE", lambda values: first_consistent_numeric(values, "RXDUSE")),
+    }
+    if "RXDCOUNT" in data:
+        summaries["RXDCOUNT"] = (
+            "RXDCOUNT", lambda values: first_consistent_numeric(values, "RXDCOUNT")
+        )
+    # RXDCOUNT is the reported drug count. RX_RECORD_ROWS records source rows.
+    return data.groupby("SEQN", sort=False).agg(**summaries).reset_index()
+
+
+def load_and_merge(
+    raw_dir: Path, allow_five: bool, verify_known_five: bool = False
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    paths = sorted(raw_dir.glob("*.csv"))
+    roles = list(COLUMNS)
+    if allow_five:
+        roles.remove("medication")
+    if len(paths) != len(roles):
+        raise ValueError(f"Expected {len(roles)} original CSVs in {raw_dir}; found {len(paths)}")
+
+    sources = {}
+    audit = {}
+    for path in paths:
+        data = read_source(path)
+        role = identify_role(path.name, set(data.columns))
+        if role in sources:
+            raise ValueError(f"{path.name}: repeated {role} source")
+        missing = REQUIRED[role] - set(data.columns)
+        if missing:
+            raise ValueError(f"{path.name}: missing required columns {sorted(missing)}")
+
+        duplicate_ids = int(data["SEQN"].duplicated().sum())
+        if duplicate_ids and role != "medication":
+            raise ValueError(f"{path.name}: {duplicate_ids} repeated SEQN rows")
+
+        audit[role] = describe_source(path, role, data, duplicate_ids, verify_known_five)
+        if role == "medication":
+            sources[role] = summarise_prescriptions(data)
+        else:
+            fields = ["SEQN", *[name for name in COLUMNS[role] if name in data]]
+            sources[role] = data[fields].copy()
+        print(f"{path.name}: {len(data):,} source rows ({role})")
+
+    missing_roles = set(roles) - sources.keys()
+    if missing_roles:
+        raise ValueError(f"Missing required NHANES sources: {sorted(missing_roles)}")
+
+    # Start with everyone in the demographic file. Missing measurements stay blank.
+    participants = sources["demographic"].copy()
+    for role in roles:
+        source = sources[role]
+        matched = participants["SEQN"].isin(source["SEQN"]).sum()
+        audit[role]["matched_demographic_participants"] = float(matched)
+        audit[role]["unmatched_demographic_participants"] = float(len(participants) - matched)
+        if role == "demographic":
+            continue
+        overlap = (set(participants.columns) & set(source.columns)) - {"SEQN"}
+        if overlap:
+            raise ValueError(f"{role}: unexpected overlapping columns {sorted(overlap)}")
+        participants = participants.merge(source, on="SEQN", how="left", validate="one_to_one")
+
+    return participants, pd.DataFrame(audit.values())
+
+
+def mean_bp(row: np.ndarray, is_diastolic: bool) -> tuple[float, float, int]:
+    """Return the GitHub-rule mean, the mean of all usable values, and their count."""
+    readings = np.asarray(row, dtype=float)
+    usable = np.isfinite(readings) & (readings >= 0 if is_diastolic else readings > 0)
+    if is_diastolic and np.any(usable & (readings > 0)):
+        # Exclude zeros when there is at least one positive diastolic reading.
+        usable &= readings > 0
+    values = readings[usable]
+    if len(values) == 0:
+        return np.nan, np.nan, 0
+
+    # The GitHub rule omits slot 1 when it is usable and there is another reading.
+    averaged = values[1:] if usable[0] and len(values) > 1 else values
+    return float(averaged.mean()), float(values.mean()), len(values)
+
+
+def add_bp_means(data: pd.DataFrame) -> None:
+    for fields, name, is_diastolic in [
+        (SBP_COLUMNS, "SBP_MEAN", False), (DBP_COLUMNS, "DBP_MEAN", True)
+    ]:
+        readings = data.reindex(columns=fields).apply(pd.to_numeric, errors="coerce")
+        summaries = [mean_bp(row, is_diastolic) for row in readings.to_numpy(dtype=float)]
+        columns = [name, f"{name}_ALL_VALID", f"{name}_N_READINGS"]
+        data[columns] = pd.DataFrame(summaries, index=data.index, columns=columns)
+
+
+def add_clean_fields(data: pd.DataFrame) -> pd.DataFrame:
+    for column in sorted(NUMERIC_COLUMNS.intersection(data.columns)):
+        raw = data[column]
+        numeric = pd.to_numeric(raw, errors="coerce")
+        if (raw.notna() & numeric.isna()).any():
+            raise ValueError(f"{column}: expected numeric values")
+        data[column] = numeric
+
+    data["IS_ADULT_20PLUS"] = data["RIDAGEYR"].ge(20).fillna(False)
+    data["IS_CONFIRMED_PREGNANT"] = data["RIDEXPRG"].eq(1).fillna(False)
+    education = data["DMDEDUC2"]
+    data["EDUCATION_CLEAN"] = education.where(education.isin([1, 2, 3, 4, 5]))
+    data["PIR_CLEAN"] = data["INDFMPIR"].where(data["INDFMPIR"].ge(0))
+
+    ever_smoked = data["SMQ020"].eq(1)
+    smoking_frequency = data["SMQ040"]
+    smoking = pd.Series(pd.NA, index=data.index, dtype="string")
+    smoking.loc[data["SMQ020"].eq(2)] = "Never"
+    smoking.loc[ever_smoked & smoking_frequency.eq(3)] = "Former"
+    smoking.loc[ever_smoked & smoking_frequency.isin([1, 2])] = "Current"
+    data["SMOKING_STATUS"] = smoking
+
+    activity_answers = data[ACTIVITY_COLUMNS]
+    activity = pd.Series(pd.NA, index=data.index, dtype="Int64")
+    activity.loc[activity_answers.eq(1).any(axis=1)] = 1
+    activity.loc[activity_answers.eq(2).all(axis=1)] = 0
+    data["ACTIVITY_ANY_LISTED"] = activity
+
+    data["WBC_1000_PER_UL"] = data["LBXWBCSI"]
+    add_bp_means(data)
+    return data
+
+
+def write_outputs(data: pd.DataFrame, manifest: pd.DataFrame, out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    participants = data.sort_values("SEQN").reset_index(drop=True)
+    if not participants["SEQN"].is_unique:
+        raise AssertionError("Non-unique SEQN in the cleaned data")
+
+    adults = participants.loc[participants["IS_ADULT_20PLUS"]]
+    participants.to_csv(out_dir / "nhanes_cleaned.csv", index=False)
+    adults.to_csv(out_dir / "nhanes_adults_20plus.csv", index=False)
+    manifest.to_csv(out_dir / "source_manifest_sha256.csv", index=False)
+
+    audit = {
+        "demographic_participants": len(participants),
+        "adults_20plus": len(adults),
+        "confirmed_pregnant_adults": int(adults["IS_CONFIRMED_PREGNANT"].sum()),
+        "adults_excluding_confirmed_pregnancy": int((~adults["IS_CONFIRMED_PREGNANT"]).sum()),
+        "adult_missing_wbc": int(adults["LBXWBCSI"].isna().sum()),
+        "adult_missing_PIR": int(adults["PIR_CLEAN"].isna().sum()),
+        "adult_missing_activity": int(adults["ACTIVITY_ANY_LISTED"].isna().sum()),
+    }
+    pd.DataFrame(audit.items(), columns=["metric", "count"]).to_csv(
+        out_dir / "cleaning_audit.csv", index=False
+    )
+
+    fields = [
+        "LBXSAL", "LBXTC", "LBDHDD", "LBXGH", "LBXWBCSI", "BPXPLS",
+        "SBP_MEAN", "DBP_MEAN", "EDUCATION_CLEAN", "PIR_CLEAN",
+        "SMOKING_STATUS", "ACTIVITY_ANY_LISTED",
+    ]
+    missing = adults[fields].isna()
+    summary = pd.DataFrame({
+        "variable": fields,
+        "adult_n": len(adults),
+        "missing_n": missing.sum().to_numpy(),
+        "missing_pct": missing.mean().mul(100).round(4).to_numpy(),
+    })
+    summary.to_csv(out_dir / "missingness_summary.csv", index=False)
+
+    print(f"Saved {len(participants):,} participants and {len(adults):,} adults to {out_dir}")
+
+
+# File provenance. The reference values identify five previously shared exports.
 KNOWN_FIVE_SHA256 = {
     "demographic.csv": "0b261c8cb09b947ed8acfb79b1c10c63bdbf86091c0fd9cb5a930d78e43ad87f",
     "examination.csv": "8f687a309b8380fad7e5e2eb58550dbc2c7f75864019e717d5839775a6922abd",
@@ -89,268 +274,49 @@ KNOWN_FIVE_SHA256 = {
 }
 
 
-
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def read_source(path: Path) -> pd.DataFrame:
-    # Medication exports can contain non-UTF-8 characters in drug names.
-    # Keep the original raw bytes intact; only decoded data are processed.
-    try:
-        df = pd.read_csv(path, low_memory=False, encoding="utf-8")
-    except UnicodeDecodeError:
-        warnings.warn(f"{path.name}: non-UTF-8 source; decoding with latin-1 fallback")
-        df = pd.read_csv(path, low_memory=False, encoding="latin-1")
-    df.columns = [str(name).strip().upper() for name in df.columns]
-    if df.columns.duplicated().any():
-        raise ValueError(f"{path.name}: duplicated CSV headers")
-    if "SEQN" not in df:
-        raise ValueError(f"{path.name}: missing SEQN; file may not be person-linked NHANES")
-    seqn = pd.to_numeric(df["SEQN"], errors="coerce")
-    if seqn.isna().any() or not np.isfinite(seqn.to_numpy()).all():
-        raise ValueError(f"{path.name}: missing/non-numeric SEQN")
-    if (seqn <= 0).any() or (seqn % 1 != 0).any():
-        raise ValueError(f"{path.name}: SEQN must contain positive integers")
-    df["SEQN"] = seqn.astype("int64")
-    return df
-
-
-def identify_role(filename: str, columns: set[str]) -> str:
-    matched = [role for role, signature in SOURCE_SIGNATURES.items() if signature <= columns]
-    # Some RXQ_RX extracts have RXDUSE + RXDDRUG, but not RXDCOUNT.
-    if {"RXDUSE", "RXDDRUG"} <= columns and "medication" not in matched:
-        matched.append("medication")
-    if len(matched) != 1:
-        raise ValueError(
-            f"{filename}: cannot uniquely identify source type (matched {matched}). "
-            "Check that the file is an original NHANES extract, and confirm "
-            "the sixth file is RXQ_RX prescription medication data."
-        )
-    return matched[0]
-
-
-def first_consistent_numeric(series: pd.Series, field: str) -> float:
-    nonmissing = pd.to_numeric(series, errors="coerce").dropna().unique()
-    if len(nonmissing) > 1:
-        raise ValueError(f"Medication file has inconsistent {field} values for a SEQN")
-    return float(nonmissing[0]) if len(nonmissing) else np.nan
-
-
-def summarise_prescriptions(df: pd.DataFrame) -> pd.DataFrame:
-    # CDC documents RXQ_RX as drug-level: SEQN is NOT unique. Use RXDCOUNT
-    # (NCHS-derived count) rather than counting rows as number of medicines.
-    # RXDUSE=2 means no prescription reported; missing rows do NOT imply no use.
-    out = df.groupby("SEQN", sort=False).agg(
-        RX_RECORD_ROWS=("SEQN", "size"),
-        RXDUSE=("RXDUSE", lambda s: first_consistent_numeric(s, "RXDUSE")),
-    ).reset_index()
-    if "RXDCOUNT" in df:
-        count = df.groupby("SEQN", sort=False)["RXDCOUNT"].agg(
-            lambda s: first_consistent_numeric(s, "RXDCOUNT")
-        ).rename("RXDCOUNT").reset_index()
-        out = out.merge(count, on="SEQN", validate="one_to_one")
-    return out
-
-
-def load_and_merge(raw_dir: Path, allow_five: bool, verify_known_five: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    paths = sorted(raw_dir.glob("*.csv"))
-    expected_n = 5 if allow_five else 6
-    if len(paths) != expected_n:
-        raise ValueError(
-            f"Expected exactly {expected_n} source CSVs, found {len(paths)} in {raw_dir}. "
-            "Do not put generated/derived CSVs in data/raw/."
-        )
-    files: dict[str, pd.DataFrame] = {}
-    manifest = []
-    for path in paths:
-        df = read_source(path)
-        role = identify_role(path.name, set(df.columns))
-        if role in files:
-            raise ValueError(f"Two CSVs identified as {role}. Remove duplicates/revisions.")
-        missing = REQUIRED[role] - set(df.columns)
-        if missing:
-            raise ValueError(f"{path.name}: required {role} columns missing: {sorted(missing)}")
-        duplicate_n = int(df["SEQN"].duplicated().sum())
-        if role != "medication" and duplicate_n:
-            raise ValueError(f"{path.name}: unexpected repeated SEQN ({duplicate_n} rows)")
-        current_hash = sha256(path)
-        reference_hash = KNOWN_FIVE_SHA256.get(path.name)
-        hash_match = (current_hash == reference_hash) if reference_hash else None
-        if reference_hash and not hash_match:
-            message = (
-                f"{path.name}: file bytes differ from the five CSVs earlier "
-                "provided in this chat. Inspect the source rather than assuming "
-                "it is identical."
-            )
-            if verify_known_five:
-                raise ValueError(message)
-            warnings.warn(message)
-        manifest.append({
-            "source_file": path.name, "identified_role": role,
-            "bytes": path.stat().st_size, "sha256": current_hash,
-            "previously_shared_hash_match": hash_match,
-            "source_rows": len(df), "unique_seqn": df.SEQN.nunique(),
-            "repeated_seqn_rows": duplicate_n, "source_columns": len(df.columns),
-        })
-        keep = ["SEQN"] + [name for name in COLUMNS[role] if name in df]
-        files[role] = summarise_prescriptions(df) if role == "medication" else df[keep].copy()
-        print(f"[OK] {role:13} {path.name:32} rows={len(df):,}, ids={df.SEQN.nunique():,}")
-    if not MANDATORY_ROLES <= files.keys():
-        raise ValueError(f"Missing required file types: {sorted(MANDATORY_ROLES - files.keys())}")
-    if not allow_five and "medication" not in files:
-        raise ValueError("Sixth CSV must be RXQ_RX medication data; none recognised")
-    base = files["demographic"].copy()
-    counts = []
-    for role in ["examination", "laboratory", "questionnaire", "dietary", "medication"]:
-        if role not in files:
-            continue
-        right = files[role]
-        overlap = set(base.columns) & set(right.columns) - {"SEQN"}
-        if overlap:
-            raise ValueError(f"Unexpected overlapping variables between files: {sorted(overlap)}")
-        left_size = len(base)
-        matched = int(base.SEQN.isin(right.SEQN).sum())
-        base = base.merge(right, how="left", on="SEQN", validate="one_to_one", sort=False)
-        if len(base) != left_size or not base.SEQN.is_unique:
-            raise AssertionError(f"Participant count changed when merging {role}")
-        counts.append({"role": role, "matched_demographic_participants": matched,
-                       "unmatched_demographic_participants": left_size - matched})
-    manifest_df = pd.DataFrame(manifest)
-    for entry in counts:
-        idx = manifest_df.index[manifest_df.identified_role == entry["role"]][0]
-        for key in ("matched_demographic_participants", "unmatched_demographic_participants"):
-            manifest_df.loc[idx, key] = entry[key]
-    manifest_df.loc[manifest_df.identified_role == "demographic", "matched_demographic_participants"] = len(base)
-    manifest_df.loc[manifest_df.identified_role == "demographic", "unmatched_demographic_participants"] = 0
-    return base, manifest_df
-
-
-def mean_bp(row: np.ndarray, is_diastolic: bool) -> tuple[float, float, int]:
-    """Return (project-method mean, all-valid mean, number of usable readings).
-
-    For >1 usable readings, omit the first SCHEDULED reading if it is usable;
-    otherwise retain later available readings. Keep sole usable reading.
-    This rule matches the group's documented processing choice and is
-    distinct from a possible 'first observed reading' interpretation.
-
-    DBP zero: discard zero when any positive DBP exists; retain all-zero DBP.
-    """
-    vals = np.asarray(row, dtype="float64")
-    valid = np.isfinite(vals) & (vals >= 0 if is_diastolic else vals > 0)
-    if is_diastolic and np.any(valid & (vals > 0)):
-        valid &= vals > 0
-    idx = np.flatnonzero(valid)
-    if not len(idx):
-        return np.nan, np.nan, 0
-    all_mean = float(np.mean(vals[idx]))
-    # Exclude BPX*1 only if that scheduled reading is present, and if >1 usable.
-    chosen = idx[idx != 0] if 0 in idx and len(idx) > 1 else idx
-    return float(np.mean(vals[chosen])), all_mean, len(idx)
-
-
-def add_bp_means(df: pd.DataFrame) -> None:
-    for prefix, dest, is_diastolic in [
-        ("BPXSY", "SBP_MEAN", False), ("BPXDI", "DBP_MEAN", True)
-    ]:
-        fields = [f"{prefix}{i}" for i in range(1, 5)]
-        matrix = np.column_stack([
-            pd.to_numeric(df[c], errors="coerce").to_numpy(dtype="float64")
-            if c in df else np.full(len(df), np.nan) for c in fields
-        ])
-        values = [mean_bp(row, is_diastolic) for row in matrix]
-        df[dest] = [v[0] for v in values]
-        df[f"{dest}_ALL_VALID"] = [v[1] for v in values]
-        df[f"{dest}_N_READINGS"] = [v[2] for v in values]
-
-
-def add_clean_fields(df: pd.DataFrame) -> pd.DataFrame:
-    numeric_fields = sorted(set(sum(COLUMNS.values(), [])) - {"SEQN"})
-    for col in numeric_fields:
-        if col not in df:
-            continue
-        original = df[col]
-        converted = pd.to_numeric(original, errors="coerce")
-        if (original.notna() & converted.isna()).any():
-            raise ValueError(f"{col}: nonnumeric values found; check source coding")
-        df[col] = converted
-    df["IS_ADULT_20PLUS"] = df["RIDAGEYR"].ge(20).fillna(False)
-    df["IS_CONFIRMED_PREGNANT"] = df["RIDEXPRG"].eq(1).fillna(False)
-    # NHANES RIDEXPRG missing or 3 = unknown/not ascertained, NOT "no".
-    df["EDUCATION_CLEAN"] = df["DMDEDUC2"].where(df["DMDEDUC2"].isin([1, 2, 3, 4, 5]))
-    df["PIR_CLEAN"] = df["INDFMPIR"].where(df["INDFMPIR"].ge(0))
-    df["SMOKING_STATUS"] = pd.Series(pd.NA, index=df.index, dtype="string")
-    df.loc[df.SMQ020.eq(2), "SMOKING_STATUS"] = "Never"
-    df.loc[df.SMQ020.eq(1) & df.SMQ040.eq(3), "SMOKING_STATUS"] = "Former"
-    df.loc[df.SMQ020.eq(1) & df.SMQ040.isin([1, 2]), "SMOKING_STATUS"] = "Current"
-    # One yes in the four listed work/recreation activities implies some activity;
-    # all four explicit no responses imply none; otherwise leave unknown.
-    activity = df[["PAQ605", "PAQ620", "PAQ650", "PAQ665"]]
-    df["ACTIVITY_ANY_LISTED"] = pd.Series(pd.NA, index=df.index, dtype="Int64")
-    df.loc[activity.eq(1).any(axis=1), "ACTIVITY_ANY_LISTED"] = 1
-    df.loc[activity.eq(2).all(axis=1), "ACTIVITY_ANY_LISTED"] = 0
-    df["WBC_1000_PER_UL"] = df["LBXWBCSI"]
-    add_bp_means(df)
-    return df
-
-
-def write_outputs(df: pd.DataFrame, manifest: pd.DataFrame, out_dir: Path) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    complete = df.sort_values("SEQN").reset_index(drop=True)
-    adult = complete.loc[complete.IS_ADULT_20PLUS].copy()
-    if not complete.SEQN.is_unique or not adult.SEQN.is_unique:
-        raise AssertionError("Non-unique SEQN in the output")
-    complete.to_csv(out_dir / "nhanes_cleaned.csv", index=False)
-    adult.to_csv(out_dir / "nhanes_adults_20plus.csv", index=False)
-    manifest.to_csv(out_dir / "source_manifest_sha256.csv", index=False)
-    base = adult.loc[~adult.IS_CONFIRMED_PREGNANT]
-    audit = [
-        ("demographic_participants", len(complete)),
-        ("adults_20plus", len(adult)),
-        ("confirmed_pregnant_adults", int(adult.IS_CONFIRMED_PREGNANT.sum())),
-        ("adults_excluding_confirmed_pregnancy", len(base)),
-        ("adult_missing_wbc", int(adult.LBXWBCSI.isna().sum())),
-        ("adult_missing_PIR", int(adult.PIR_CLEAN.isna().sum())),
-        ("adult_missing_activity", int(adult.ACTIVITY_ANY_LISTED.isna().sum())),
-    ]
-    pd.DataFrame(audit, columns=["metric", "count"]).to_csv(
-        out_dir / "cleaning_audit.csv", index=False
-    )
-    check_cols = ["LBXSAL", "LBXTC", "LBDHDD", "LBXGH", "LBXWBCSI", "BPXPLS",
-                  "SBP_MEAN", "DBP_MEAN", "EDUCATION_CLEAN", "PIR_CLEAN",
-                  "SMOKING_STATUS", "ACTIVITY_ANY_LISTED"]
-    stats = pd.DataFrame([
-        {"variable": col, "adult_n": len(adult),
-         "missing_n": int(adult[col].isna().sum()),
-         "missing_pct": round(float(adult[col].isna().mean() * 100), 4)}
-        for col in check_cols
-    ])
-    stats.to_csv(out_dir / "missingness_summary.csv", index=False)
-    print("\nSTEP 01 COMPLETE (no pregnancy / WBC / biomarker filtering applied)")
-    for metric, n in audit:
-        print(f"{metric:41} {n:>6,}")
-    print(f"Saved five output CSVs to: {out_dir.resolve()}")
+def describe_source(
+    path: Path, role: str, data: pd.DataFrame, duplicate_ids: int, strict: bool
+) -> dict:
+    fingerprint = sha256(path)
+    reference = KNOWN_FIVE_SHA256.get(path.name)
+    matches_reference = fingerprint == reference if reference else None
+    if matches_reference is False:
+        message = f"{path.name}: file differs from the previously shared export"
+        if strict:
+            raise ValueError(message)
+        warnings.warn(message)
+    return {
+        "source_file": path.name,
+        "identified_role": role,
+        "bytes": path.stat().st_size,
+        "sha256": fingerprint,
+        "previously_shared_hash_match": matches_reference,
+        "source_rows": len(data),
+        "unique_seqn": data["SEQN"].nunique(),
+        "repeated_seqn_rows": duplicate_ids,
+        "source_columns": len(data.columns),
+    }
 
 
 def main() -> None:
-    here = Path(__file__).resolve().parent
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--raw-dir", type=Path, default=here / "data" / "raw")
-    parser.add_argument("--out-dir", type=Path, default=here / "data" / "processed")
+    project = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description="Prepare NHANES 2013–2014 data and audit CSVs.")
+    parser.add_argument("--raw-dir", type=Path, default=project / "data" / "raw")
+    parser.add_argument("--out-dir", type=Path, default=project / "data" / "processed")
     parser.add_argument("--allow-five-for-validation", action="store_true",
-                        help="Only for validating against the five locally available original CSVs")
+                        help="Validate the five core sources without the medication CSV")
     parser.add_argument("--verify-known-five", action="store_true",
-                        help="Fail when an exactly named known raw CSV differs in SHA-256")
+                        help="Require known filenames to match their reference file fingerprints")
     args = parser.parse_args()
     if not args.raw_dir.is_dir():
         parser.error(f"Raw CSV directory not found: {args.raw_dir}")
-    df, manifest = load_and_merge(args.raw_dir, args.allow_five_for_validation,
-                                  verify_known_five=args.verify_known_five)
-    write_outputs(add_clean_fields(df), manifest, args.out_dir)
+
+    data, manifest = load_and_merge(args.raw_dir, args.allow_five_for_validation, args.verify_known_five)
+    write_outputs(add_clean_fields(data), manifest, args.out_dir)
 
 
 if __name__ == "__main__":
