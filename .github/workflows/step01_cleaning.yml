@@ -1,0 +1,42 @@
+name: Validate and generate NHANES cleaned data
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "01_data_cleaning.py"
+      - "requirements.txt"
+      - "tests/**"
+      - "README_STEP01.md"
+      - "*.csv"
+      - ".github/workflows/step01_cleaning.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source files
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check blood-pressure rules
+        run: python -m unittest discover -s tests -v
+      - name: Validate all SIX source files and generate outputs
+        run: python 01_data_cleaning.py --raw-dir . --verify-known-five
+      - name: Publish five validated cleaned-data outputs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/processed/
+          if ! git diff --cached --quiet; then
+            git commit -m "Generate verified cleaned NHANES 2013-14 data"
+            git push
+          fi
