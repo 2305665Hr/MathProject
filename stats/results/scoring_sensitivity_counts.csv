@@ -1,0 +1,5 @@
+scenario,adults,complete_n,partial_n,albumin_masked_n,partial_risk_group_2plus_n
+primary,5704,5031,5035,62,912
+no_wbc,5704,5091,5096,0,959
+include_pregnancy,5769,5065,5069,87,919
+include_pregnancy_no_wbc,5769,5146,5151,0,980

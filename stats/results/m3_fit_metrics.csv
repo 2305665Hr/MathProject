@@ -1,0 +1,15 @@
+strategy,model,type,evaluation,n,metric,weighted_value
+partial,M3,binary,in_sample,4645,auc,0.6650478280875506
+partial,M3,binary,in_sample,4645,accuracy,0.6165938519178231
+partial,M3,binary,in_sample,4645,sensitivity,0.5842534162446219
+partial,M3,binary,in_sample,4645,specificity,0.6469383005450795
+partial,M3,ordinal,in_sample,4645,accuracy,0.5295517192980135
+partial,M3,ordinal,in_sample,4645,auc_y_ge_1,0.664954532207097
+partial,M3,ordinal,in_sample,4645,auc_y_ge_2,0.6597429769975113
+complete,M3,binary,in_sample,4641,auc,0.664787015376268
+complete,M3,binary,in_sample,4641,accuracy,0.6173253177532322
+complete,M3,binary,in_sample,4641,sensitivity,0.5837501452326882
+complete,M3,binary,in_sample,4641,specificity,0.6487902087475279
+complete,M3,ordinal,in_sample,4641,accuracy,0.5300484307569368
+complete,M3,ordinal,in_sample,4641,auc_y_ge_1,0.664732493098941
+complete,M3,ordinal,in_sample,4641,auc_y_ge_2,0.6598785695936303

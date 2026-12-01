@@ -1,0 +1,8 @@
+model,strategy,term,n,df_num,df_den,F,p_value,error,description,outcome
+08_age,partial,"Age_c,Age_sq",5035,2,15,31.01092653262089,4.688994461801403e-06,,"Age and quadratic age, adjusted for sex",continuous partial raw score
+09_education,partial,"C(Education, Treatment(reference=""College graduate+""))",5030,4,15,21.085314548946837,5.1231199525260656e-06,,"Education, adjusted for age and sex",continuous partial raw score
+10_income,partial,"C(PIR_cat, Treatment(reference=""5+""))",4652,5,15,22.619576667412623,1.7062307850491208e-06,,"PIR, adjusted for age and sex",continuous partial raw score
+11_smoking,partial,"C(Smoking, Treatment(reference=""Never""))",5033,2,15,17.02623871590222,0.00013826980270389118,,"Smoking, adjusted for age and sex",continuous partial raw score
+13_sex,partial,"C(Sex, Treatment(reference=""Female""))",5035,1,15,20.694035153854795,0.000383905865210997,,"Sex, adjusted for age",continuous partial raw score
+14_race,partial,"C(Race, Treatment(reference=""NH White""))",5035,5,15,5.845052106877879,0.0034342143936937964,,"Race, adjusted for age and sex",continuous partial raw score
+15_activity,partial,"C(Activity, Treatment(reference=""None listed""))",5034,1,15,40.15116040303343,1.3350366466247457e-05,,"Listed activity, adjusted for age and sex",continuous partial raw score

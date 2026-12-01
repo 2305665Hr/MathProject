@@ -1,0 +1,5 @@
+strategy,model,term,comparison,n,covariance_rank,df_num,df_den,F,p_value,status
+partial,M3,education,slopes for Y >= 2 vs slopes for Y >= 1,4645,4,4,15,0.9482153964380924,0.46349850120521796,ok
+partial,M3,income_PIR,slopes for Y >= 2 vs slopes for Y >= 1,4645,5,5,15,2.0462083811402385,0.1298506067291895,ok
+complete,M3,education,slopes for Y >= 2 vs slopes for Y >= 1,4641,4,4,15,0.9551075512469243,0.4600298186621523,ok
+complete,M3,income_PIR,slopes for Y >= 2 vs slopes for Y >= 1,4641,5,5,15,1.9763167349111335,0.1408837875010071,ok
