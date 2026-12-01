@@ -1,7 +1,0 @@
-source_file,identified_role,bytes,sha256,previously_shared_hash_match,source_rows,unique_seqn,repeated_seqn_rows,source_columns,matched_demographic_participants,unmatched_demographic_participants
-demographic.csv,demographic,1206856,0b261c8cb09b947ed8acfb79b1c10c63bdbf86091c0fd9cb5a930d78e43ad87f,True,10175,10175,0,47,10175.0,0.0
-diet.csv,dietary,4582708,2877e514f96aa731b59404e872ec58aebed7ef894f27f4bf5b6c97e6ac315d12,True,9813,9813,0,168,9813.0,362.0
-examination.csv,examination,4729841,8f687a309b8380fad7e5e2eb58550dbc2c7f75864019e717d5839775a6922abd,True,9813,9813,0,224,9813.0,362.0
-labs.csv,laboratory,8322316,638d9601cc7041260921338c9ee0cbd40257626392a690019c225f0fc2103930,True,9813,9813,0,424,9813.0,362.0
-medications.csv,medication,1298947,b5b3542c5f5d14143059bdc56b29fd5111e49b9046c9ca9840e46b5935ff7a12,,20194,10175,10019,13,10175.0,0.0
-questionnaire.csv,questionnaire,12414125,e175e9361f1049c87fbf15932e55214dbef8a1c8ffb252ebe0ca9d7d5fdcde3f,True,10175,10175,0,953,10175.0,0.0
