@@ -113,6 +113,7 @@ def calculate_scores(flags: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "score_complete": complete,
         "score_partial": partial,
+        "score_partial_raw": scaled.where(partial_ok),
         "risk3_complete": complete.clip(upper=2),
         "risk3_partial": partial.clip(upper=2),
         "eligible_complete": complete_ok,
@@ -163,7 +164,10 @@ def main() -> None:
         scores = calculate_scores(filtered)
         result[f"{label}_in_scenario"] = in_scope
         result[f"{label}_albumin_masked"] = masked
-        for field in ["score_complete", "score_partial", "risk3_complete", "risk3_partial"]:
+        for field in [
+            "score_complete", "score_partial", "score_partial_raw",
+            "risk3_complete", "risk3_partial",
+        ]:
             result[f"{label}_{field}"] = scores[field].where(in_scope)
         for field in ["eligible_complete", "eligible_partial"]:
             result[f"{label}_{field}"] = scores[field] & in_scope
