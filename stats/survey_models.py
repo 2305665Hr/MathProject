@@ -5,6 +5,10 @@ The design degrees of freedom equal the number of PSUs minus the number
 of strata in the adult survey domain.
 """
 
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/04_survey_models.svg
+# Diagram illustrates this module's existing logic; it does not affect calculations.
+
+
 from __future__ import annotations
 import warnings
 import numpy as np
