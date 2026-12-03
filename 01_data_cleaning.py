@@ -8,6 +8,10 @@ The default input folder is data/raw/. The script saves a full dataset, an
 adult subset and three audit CSVs in data/processed/. Pregnancy and WBC
 exclusions and risk scoring belong to the next step.
 """
+
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/01_data_cleaning.svg
+# Diagram illustrates this module's existing logic; it does not affect calculations.
+
 from __future__ import annotations
 
 import argparse
