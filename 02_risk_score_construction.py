@@ -13,6 +13,10 @@ The outcome is a count of high-risk biomarker indicators, not a diagnosis.
 Risk thresholds reflect the research team's November 2026 analysis and
 should be checked against cited methods before final submission.
 """
+
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/02_risk_score.svg
+# Diagram illustrates this module's existing logic; it does not affect calculations.
+
 from __future__ import annotations
 
 import argparse
