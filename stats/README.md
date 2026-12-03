@@ -4,6 +4,10 @@
 
 The tables in [`results/`](results/) use the primary-analysis scores exported by Step 02. Before meeting your supervisor, open the **sample flow, model specification and coefficient tables**. Use the questions below to find the other tables.
 
+每张统计图都附对应的代码和 CSV，可在[图表目录](figures/)直接预览。
+
+Preview the figures and open the corresponding analysis code and CSV in the [figure gallery](figures/).
+
 ## 导师问到什么，打开哪张 CSV / Which CSV should I show my supervisor?
 
 | 导师可能问 / Supervisor's question | 打开文件 / File | 现场看哪里 / What to look at |
@@ -30,6 +34,10 @@ If your supervisor asks how strongly low income is associated with the risk scor
 When reporting sample sizes, distinguish adults with a **valid risk score** from those **included in regression**. Complete-marker scoring yielded 5,031 valid scores and 4,641 regression participants. Partial-marker scoring yielded 5,035 valid scores and 4,645 regression participants.
 
 ## 代码和运行记录 / Code and run records
+
+四张统计流程图与同名 Python 文件放在此目录。十张结果图片和绘图代码放在 [figures/](figures/)。
+
+Each workflow SVG sits beside its same-named Python file. The ten results figures and their renderer are in [figures/](figures/).
 
 | 文件 / File | 用途 / Purpose |
 | --- | --- |

@@ -1,6 +1,6 @@
 """Run the NHANES statistics from the Step 02 scored participant CSV."""
 
-# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/05_run_statistics.svg
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/stats/run_statistics.svg
 # Diagram illustrates this module's existing logic; it does not affect calculations.
 
 

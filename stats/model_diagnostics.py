@@ -1,6 +1,6 @@
 """Aggregate M3 diagnostics for the NHANES survey-weighted models."""
 
-# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/06_model_diagnostics.svg
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/stats/model_diagnostics.svg
 # Diagram illustrates this module's existing logic; it does not affect calculations.
 
 

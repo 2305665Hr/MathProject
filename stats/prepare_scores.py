@@ -1,6 +1,6 @@
 """Adapt the Step 02 primary risk scenario to the statistical model schema."""
 
-# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/visuals/03_prepare_scores.svg
+# VISUAL GUIDE (view in GitHub): https://github.com/2305665Hr/MathProject/blob/main/stats/prepare_scores.svg
 # Diagram illustrates this module's existing logic; it does not affect calculations.
 
 
